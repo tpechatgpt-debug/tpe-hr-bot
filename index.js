@@ -1793,7 +1793,7 @@ app.get('/admin/leave-types', async (req, res) => {
     const axios = require('axios');
     let allRecords = [], pageToken = '';
     for (let i = 0; i < 10; i++) {
-      const url = `https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/tbl0fDzMNrGBOVwu/records?page_size=100${pageToken ? '&page_token=' + pageToken : ''}`;
+      const url = `https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/${LARK_LEAVE_TABLE}/records?page_size=100${pageToken ? '&page_token=' + pageToken : ''}`;
       const r = await axios.get(url, { headers: { Authorization: `Bearer ${larkToken}` } });
       const data = r.data?.data;
       allRecords = allRecords.concat(data?.items || []);
@@ -2408,26 +2408,30 @@ async function fetchAllLarkLeaveRecords(larkToken) {
     return LARK_LEAVE_ALL_CACHE;
   }
   let allRecords = [];
-  let pageToken = '';
-  let reportedTotal = null;
-  // สำคัญ: Lark API ตอบ HTTP 200 ได้แม้ตอน error จริง (เช่น rate-limit/token หมดอายุ) โดยใส่ error ไว้ใน body.code
-  // ต้องเช็ค code ให้ชัด ถ้าไม่ใช่ 0 ให้ throw ทันที ห้ามตีความว่า "ไม่มีข้อมูล" เด็ดขาด
-  // (บั๊กนี้คือสาเหตุที่ reconcileLeaveSheet() เคยเข้าใจผิดว่า Lark ไม่มีข้อมูลเลย แล้วลบแถวใน Sheet ไปเกือบทั้งหมด)
-  for (let i = 0; i < 50; i++) {
-    const url = 'https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/tbl0fDzMNrGBOVwu/records?page_size=100' + (pageToken ? '&page_token=' + pageToken : '');
-    const r = await axios.get(url, { headers: { Authorization: 'Bearer ' + larkToken } });
-    if (r.data?.code !== 0) {
-      throw new Error(`Lark API error code=${r.data?.code} msg=${r.data?.msg || 'unknown'}`);
+  let reportedTotal = 0;
+  // อ่านทุกตารางใบลาที่ตั้งไว้ (เช่น 2026 + 2027) แล้วรวมกัน — ตัวกรองรอบวันที่จะเลือกใบลาของรอบปัจจุบันเอง
+  // สำคัญ: Lark API ตอบ HTTP 200 ได้แม้ตอน error จริง โดยใส่ error ไว้ใน body.code ต้องเช็ค code ให้ชัด
+  for (const tableId of LARK_LEAVE_TABLES) {
+    let pageToken = '';
+    let tableTotal = null;
+    let tableRecords = [];
+    for (let i = 0; i < 50; i++) {
+      const url = `https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/${tableId}/records?page_size=100` + (pageToken ? '&page_token=' + pageToken : '');
+      const r = await axios.get(url, { headers: { Authorization: 'Bearer ' + larkToken } });
+      if (r.data?.code !== 0) {
+        throw new Error(`Lark API error (${tableId}) code=${r.data?.code} msg=${r.data?.msg || 'unknown'}`);
+      }
+      const data = r.data?.data;
+      if (tableTotal === null && typeof data?.total === 'number') tableTotal = data.total;
+      tableRecords = tableRecords.concat(data?.items || []);
+      if (!data?.has_more) break;
+      pageToken = data.page_token || '';
     }
-    const data = r.data?.data;
-    if (reportedTotal === null && typeof data?.total === 'number') reportedTotal = data.total;
-    allRecords = allRecords.concat(data?.items || []);
-    if (!data?.has_more) break;
-    pageToken = data.page_token || '';
-  }
-  // เช็คว่าดึงมาครบตามที่ Lark รายงานจริงไหม — ถ้าไม่ครบ (เช่น hit page cap หรือ view filter บัง) ห้ามใช้ต่อ
-  if (reportedTotal !== null && allRecords.length < reportedTotal) {
-    throw new Error(`ดึง Lark leave records ไม่ครบ: ได้ ${allRecords.length}/${reportedTotal} รายการ`);
+    if (tableTotal !== null && tableRecords.length < tableTotal) {
+      throw new Error(`ดึง Lark leave records ไม่ครบ (${tableId}): ได้ ${tableRecords.length}/${tableTotal} รายการ`);
+    }
+    allRecords = allRecords.concat(tableRecords);
+    reportedTotal += (tableTotal || 0);
   }
   LARK_LEAVE_ALL_CACHE = allRecords;
   LARK_LEAVE_CACHE_TS = now;
@@ -2447,10 +2451,16 @@ function bucketLeaveType(type) {
   if (type.includes('เกิด')) return 'วันเกิด';
   return null;
 }
+// ตารางใบลา: ตั้ง env LARK_LEAVE_TABLE_ID ได้หลายตารางคั่นด้วยจุลภาค เช่น tblAAA,tblBBB (2026,2027)
+var LARK_LEAVE_TABLES = (process.env.LARK_LEAVE_TABLE_ID || 'tbl0fDzMNrGBOVwu').split(',').map(x => x.trim()).filter(Boolean);
+var LARK_LEAVE_TABLE = LARK_LEAVE_TABLES[0];
+
 function inLeaveYearWindow(d) {
   const now = new Date();
-  const cutoffStart = new Date(now.getFullYear() - 1, 11, 26);
-  const cutoffEnd = new Date(now.getFullYear(), 11, 25);
+  // รอบลา 26 ธ.ค. – 25 ธ.ค. ; ตั้งแต่ 26 ธ.ค. ถือเป็นรอบของปีถัดไป
+  const endYear = (now.getMonth() === 11 && now.getDate() >= 26) ? now.getFullYear() + 1 : now.getFullYear();
+  const cutoffStart = new Date(endYear - 1, 11, 26);
+  const cutoffEnd = new Date(endYear, 11, 25, 23, 59, 59);
   return d >= cutoffStart && d <= cutoffEnd;
 }
 
@@ -2530,7 +2540,7 @@ app.get('/eslip/debug-leave', async (req, res) => {
   try {
     const larkToken = await lark.getToken();
     const r = await require('axios').get(
-      'https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/tbl0fDzMNrGBOVwu/records?page_size=5',
+      `https://open.larksuite.com/open-apis/bitable/v1/apps/T1RhbpctWafjxGsoVVtlSJaGgJf/tables/${LARK_LEAVE_TABLE}/records?page_size=5`,
       { headers: { 'Authorization': `Bearer ${larkToken}` } }
     );
     const items = r.data?.data?.items || [];
