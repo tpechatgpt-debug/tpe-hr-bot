@@ -1836,6 +1836,7 @@ const type = getRaw(fields['ประเภทการลา']);
   if (!ts) return '';
 // รองรับทั้ง timestamp number และ string dd/mm/yyyy
   if (typeof ts === 'string' && ts.includes('/')) return ts;
+  if (typeof ts === 'string' && /^\d{4}-\d{2}-\d{2}/.test(ts)) { const [yy, mm2, dd2] = ts.slice(0,10).split('-'); return `${dd2}/${mm2}/${yy}`; }
   const num = parseInt(ts);
   if (isNaN(num)) return '';
   const d = new Date(num + 7 * 60 * 60 * 1000);
@@ -1843,7 +1844,14 @@ const type = getRaw(fields['ประเภทการลา']);
     };
     const startDate = toThaiDate(fields['ลาตั้งเเต่วันที่'] || fields['ลาตั้งแต่วันที่']);
     const endDate = toThaiDate(fields['จนถึงวันที่']);
-    if (!name || !type || !startDate) return res.json({ ok: true });
+    console.log('[LeaveWebhook] recv:', JSON.stringify({ keys: Object.keys(fields), name, type, start: fields['ลาตั้งเเต่วันที่'] ?? fields['ลาตั้งแต่วันที่'], end: fields['จนถึงวันที่'], days: fields['ลาทั้งสิ้น'], recordId }));
+    if (!name || !type) {
+      console.warn('[LeaveWebhook] ข้าม: ไม่มีชื่อหรือประเภทการลาใน payload — เช็ค body ของ automation ใน Lark (ต้องส่งฟิลด์ ชื่อ-นามสกุล, ประเภทการลา)');
+      return res.json({ ok: true });
+    }
+    if (!startDate) console.warn('[LeaveWebhook] ไม่มีวันที่เริ่มลาใน payload (ยังแจ้งเตือนต่อ แต่ไม่บันทึกลง Sheet)');
+    // บันทึก Sheet = audit log เท่านั้น: ถ้าพังต้องไม่บล็อกการแจ้งเตือน
+    if (startDate) try {
     const { google } = require('googleapis');
     const auth = new google.auth.GoogleAuth({ credentials: JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), scopes: ['https://www.googleapis.com/auth/spreadsheets'] });
     const sheets = google.sheets({ version: 'v4', auth: await auth.getClient() });
@@ -1862,6 +1870,7 @@ const type = getRaw(fields['ประเภทการลา']);
     } else {
       await sheets.spreadsheets.values.append({ spreadsheetId: sid, range: 'Leave!A:G', valueInputOption: 'RAW', requestBody: { values: [row] } });
     }
+    } catch (eSheet) { console.error('[LeaveWebhook] sheet log error:', eSheet.message); }
     Object.keys(LEAVE_CACHE).forEach(k => delete LEAVE_CACHE[k]);
     LARK_LEAVE_ALL_CACHE = null;
     console.log(`[LeaveWebhook] ${name} ${type} ${startDate}`);
@@ -1872,7 +1881,9 @@ const type = getRaw(fields['ประเภทการลา']);
       const nameNorm = normN2(name.split('(')[0]);
       console.log('[LeaveWebhook] notify: nameNorm=', nameNorm);
       // ── หาพนักงานและวันลาคงเหลือจากตารางพนักงานใน Lark ตรงๆ (ไม่แตะ Sheet) — ถ้า Lark ดึงไม่ได้ จะ throw แล้วข้าม notify รอบนี้ไปเฉยๆ ──
-      const emps2 = await lark.getAllEmployees(larkToken);
+      let leaveDate2;
+      { const [sd, sm, sy] = (startDate || '').split('/').map(Number); if (sd && sm && sy) leaveDate2 = new Date(Date.UTC(sy, sm - 1, sd, 5)); }
+      const emps2 = await lark.getAllEmployees(larkToken, leaveDate2);
       const empRow2 = emps2.find(e => normN2(getRawLarkField(e['ชื่อ - นามสกุล']).split('(')[0]) === nameNorm);
       console.log('[LeaveWebhook] empRow2 found:', !!empRow2);
       if (empRow2) {
