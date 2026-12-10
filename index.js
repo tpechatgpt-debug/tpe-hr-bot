@@ -44,6 +44,36 @@ const portalPdfs     = {}; // PDF ที่ push ไม่ได้ (quota ห�
 app.get('/', (req, res) => res.send('TPE HR Bot v2 OK'));
 
 // ════════════════════════════════════════════════════════
+// เลือกปีลา: ลิงก์ฟอร์มลางานของแต่ละปี (ตั้งใน env LEAVE_FORM_URL_2026 / LEAVE_FORM_URL_2027)
+// ════════════════════════════════════════════════════════
+function leaveFormLinks() {
+  const ok = u => /^https:\/\//.test(u || '') ? u : '';
+  return { y2026: ok(process.env.LEAVE_FORM_URL_2026), y2027: ok(process.env.LEAVE_FORM_URL_2027) };
+}
+// รอบลาปัจจุบัน: ตั้งแต่ 26 ธ.ค. นับเป็นรอบปีถัดไป (เวลาไทย)
+function currentLeaveCycleYear() {
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  return (d.getUTCMonth() === 11 && d.getUTCDate() >= 26) ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
+}
+app.get('/leave', (req, res) => {
+  const { y2026, y2027 } = leaveFormLinks();
+  const cur = currentLeaveCycleYear();
+  const btn = (url, title, sub, primary) => url
+    ? `<a class="b ${primary ? 'p' : ''}" href="${url}"><b>${title}</b><span>${sub}</span></a>`
+    : `<div class="b off"><b>${title}</b><span>ยังไม่ได้ตั้งลิงก์ฟอร์ม</span></div>`;
+  res.send(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ลางาน</title>
+<style>body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;background:#f3f4f6;color:#111827}
+.w{max-width:420px;margin:0 auto;padding:24px 16px}h1{font-size:20px;margin:8px 0 4px}p{margin:0 0 20px;color:#6b7280;font-size:14px}
+.b{display:block;text-decoration:none;background:#fff;color:#1E3A5F;border:2px solid #d1d5db;border-radius:14px;padding:16px;margin-bottom:12px}
+.b b{display:block;font-size:17px}.b span{display:block;font-size:13px;color:#6b7280;margin-top:4px}
+.b.p{background:#1E3A5F;color:#fff;border-color:#1E3A5F}.b.p span{color:#cbd5e1}.b.off{opacity:.5}</style></head><body><div class="w">
+<h1>📝 ลางาน</h1><p>เลือกปีลาตามวันที่เริ่มลา</p>
+${btn(y2026, 'ลาปี 2026', 'ใบลาที่เริ่มลาก่อนวันที่ 26 ธ.ค. 2026', cur === 2026)}
+${btn(y2027, 'ลาปี 2027', 'ใบลาที่เริ่มลาตั้งแต่วันที่ 26 ธ.ค. 2026 เป็นต้นไป', cur === 2027)}
+</div></body></html>`);
+});
+
+// ════════════════════════════════════════════════════════
 // LINE Webhook
 // ════════════════════════════════════════════════════════
 app.post('/webhook', async (req, res) => {
@@ -167,6 +197,21 @@ if (!employee) {
           type: 'flex', altText: `งานวันนี้ ${team}`,
           contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
         });
+        return;
+      }
+      if (msg === 'ลางาน') {
+        const { y2026, y2027 } = leaveFormLinks();
+        const cur = currentLeaveCycleYear();
+        const mk = (url, label, primary) => ({ type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? '#1E3A5F' : undefined, action: { type: 'uri', label, uri: url } });
+        const buttons = [];
+        if (y2026) buttons.push(mk(y2026, '📝 ลาปี 2026 (ก่อน 26 ธ.ค.)', cur === 2026));
+        if (y2027) buttons.push(mk(y2027, '📝 ลาปี 2027 (26 ธ.ค.+)', cur === 2027));
+        if (!buttons.length) { await reply(replyToken, 'ยังไม่ได้ตั้งลิงก์ฟอร์มลางาน กรุณาแจ้งผู้ดูแลระบบครับ'); return; }
+        await reply(replyToken, { type: 'flex', altText: 'เลือกปีลา', contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '20px', contents: [
+          { type: 'text', text: '📝 ลางาน', weight: 'bold', size: 'lg', color: '#1E3A5F' },
+          { type: 'text', text: 'เลือกปีลาตามวันที่เริ่มลา', size: 'sm', color: '#888888', wrap: true },
+          { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'md', contents: buttons }
+        ] } } });
         return;
       }
       if (msg === 'เช็ควันลา') {
