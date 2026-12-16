@@ -92,6 +92,23 @@ app.post('/webhook', async (req, res) => {
 
     if (msg === 'id') { await reply(replyToken, 'User ID: ' + userId); return; }
 
+    // ลางาน: ตอบทันที ไม่ต้องรอดึงข้อมูลพนักงาน/โปรไฟล์ (ทำให้เร็ว)
+    if (msg === 'ลางาน') {
+      const { y2026, y2027 } = leaveFormLinks();
+      const cur = currentLeaveCycleYear();
+      const mk = (url, label, primary) => ({ type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? '#1E3A5F' : undefined, action: { type: 'uri', label, uri: url } });
+      const buttons = [];
+      if (y2026) buttons.push(mk(y2026, '📝 ลาปี 2026 (ก่อน 26 ธ.ค.)', cur === 2026));
+      if (y2027) buttons.push(mk(y2027, '📝 ลาปี 2027 (26 ธ.ค.+)', cur === 2027));
+      if (!buttons.length) { await reply(replyToken, 'ยังไม่ได้ตั้งลิงก์ฟอร์มลางาน กรุณาแจ้งผู้ดูแลระบบครับ'); return; }
+      await reply(replyToken, { type: 'flex', altText: 'เลือกปีลา', contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '20px', contents: [
+        { type: 'text', text: '📝 ลางาน', weight: 'bold', size: 'lg', color: '#1E3A5F' },
+        { type: 'text', text: 'เลือกปีลาตามวันที่เริ่มลา', size: 'sm', color: '#888888', wrap: true },
+        { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'md', contents: buttons }
+      ] } } });
+      return;
+    }
+
     let larkToken = null;
     try { larkToken = await lark.getToken(); } catch(e) {}
 
@@ -197,21 +214,6 @@ if (!employee) {
           type: 'flex', altText: `งานวันนี้ ${team}`,
           contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
         });
-        return;
-      }
-      if (msg === 'ลางาน') {
-        const { y2026, y2027 } = leaveFormLinks();
-        const cur = currentLeaveCycleYear();
-        const mk = (url, label, primary) => ({ type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? '#1E3A5F' : undefined, action: { type: 'uri', label, uri: url } });
-        const buttons = [];
-        if (y2026) buttons.push(mk(y2026, '📝 ลาปี 2026 (ก่อน 26 ธ.ค.)', cur === 2026));
-        if (y2027) buttons.push(mk(y2027, '📝 ลาปี 2027 (26 ธ.ค.+)', cur === 2027));
-        if (!buttons.length) { await reply(replyToken, 'ยังไม่ได้ตั้งลิงก์ฟอร์มลางาน กรุณาแจ้งผู้ดูแลระบบครับ'); return; }
-        await reply(replyToken, { type: 'flex', altText: 'เลือกปีลา', contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '20px', contents: [
-          { type: 'text', text: '📝 ลางาน', weight: 'bold', size: 'lg', color: '#1E3A5F' },
-          { type: 'text', text: 'เลือกปีลาตามวันที่เริ่มลา', size: 'sm', color: '#888888', wrap: true },
-          { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'md', contents: buttons }
-        ] } } });
         return;
       }
       if (msg === 'เช็ควันลา') {
@@ -778,6 +780,73 @@ app.get('/portal/pdf-ready', (req, res) => {
     month:   p.month,
     time:    new Date(p.time).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' }),
   })));
+});
+
+// ── Portal: HR ออกสลิป/ใบรับรองให้พนักงานเอง (กรณีพนักงานกดขอเองไม่เป็น) ──
+// ตัวเลือกสำหรับหน้า "ออกเอกสารให้พนักงาน": รายชื่อพนักงาน + เดือนที่มีข้อมูลแยกตามประเภท (รายเดือน/รายวัน)
+app.get('/portal/issue/options', requirePortalAuth, async (req, res) => {
+  try {
+    const larkToken = await lark.getToken();
+    const [emps, allMonths] = await Promise.all([lark.getAllEmployees(larkToken), payroll.getAvailableMonths()]);
+    const thMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน',
+                      'กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+    const key = s => {
+      const m = thMonths.findIndex(n => s.includes(n));
+      const y = parseInt((s.match(/25\d\d/) || ['0'])[0]) || 0;
+      return y * 100 + m;
+    };
+    const monthsBy = t => allMonths
+      .filter(m => m.payType === t).map(m => m.month)
+      .filter(m => m && m.trim().length > 0)
+      .sort((a, b) => key(b) - key(a)); // ใหม่ → เก่า
+    const employees = emps
+      .map(e => {
+        const raw = asText(e['ชื่อ - นามสกุล'] || e['ชื่อ-นามสกุล'] || '');
+        const rawType = asText(e['ประเภท'] || 'รายเดือน');
+        return { name: raw, position: asText(e['ตำแหน่ง'] || ''), payType: rawType.includes('รายวัน') ? 'daily' : 'monthly' };
+      })
+      .filter(e => e.name)
+      .sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    res.json({ employees, months: { monthly: monthsBy('monthly'), daily: monthsBy('daily') } });
+  } catch (e) {
+    console.error('/portal/issue/options:', e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// สร้าง PDF แล้วส่งกลับให้หน้าเว็บ (ดู/ดาวน์โหลด/ปริ้น) — ไม่ส่งเข้า LINE พนักงาน
+app.post('/portal/issue', requirePortalAuth, express.json(), async (req, res) => {
+  try {
+    const { empName, month, docType } = req.body || {};
+    const payType = req.body && req.body.payType === 'daily' ? 'daily' : 'monthly';
+    if (!empName || !month || !['payslip', 'certificate'].includes(docType)) {
+      return res.status(400).json({ error: 'ข้อมูลไม่ครบ (ต้องมี พนักงาน / เดือน / ประเภทเอกสาร)' });
+    }
+    const name = payroll.normName(String(empName).split('(')[0].split('（')[0]);
+    const empData = await payroll.getEmployeePayroll(name, month, payType);
+    if (!empData) return res.status(404).json({ error: 'ไม่พบข้อมูลเงินเดือนของ ' + name + ' ในเดือน ' + month });
+
+    const docLabel = docType === 'payslip' ? 'สลิปเงินเดือน' : 'ใบรับรองเงินเดือน';
+    const safeName = name.replace(/[^ก-๙a-zA-Z0-9 ]/g, '').trim();
+    const filename = docLabel + '_' + safeName + '_' + month + '.pdf';
+
+    const pdfBuffer = docType === 'payslip'
+      ? await payslip.createFromPayroll(empData)
+      : await cert.createFromPayroll(empData);
+
+    appendAuditLog('issue', { empName: name, docType, month }, 'Portal (HR ออกให้)').catch(() => {});
+    Promise.resolve().then(() => sheet.log({ name, month, docType })).catch(() => {});
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(filename));
+    res.setHeader('X-Filename', encodeURIComponent(filename));
+    res.setHeader('Access-Control-Expose-Headers', 'X-Filename');
+    res.setHeader('Content-Length', pdfBuffer.length);
+    res.send(pdfBuffer);
+  } catch (e) {
+    console.error('/portal/issue:', e.message);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ── Portal: HR ลบ PDF ออกหลังส่งเองแล้ว ─────────────────
