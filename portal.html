@@ -343,6 +343,7 @@ body.mobile-view .sel-input{min-width:0;width:100%}
           <button class="nav-item on" onclick='gotoPage("overview",this)'><span class="ni">&#9638;</span>Dashboard HR</button>
           <div class="nav-sec">Documents</div>
           <button class="nav-item admin-only" onclick='gotoPage("upload",this)'><span class="ni">&#8593;</span>อัปโหลดเงินเดือน</button>
+          <button class="nav-item admin-only" onclick='gotoPage("issue",this)'><span class="ni">&#128424;</span>ออกเอกสารให้พนักงาน</button>
           <button class="nav-item" onclick='gotoPage("requests",this)'><span class="ni">&#9719;</span>ประวัติคำขอ</button>
           <button class="nav-item" onclick='gotoPage("audit",this)'><span class="ni">&#128203;</span>ประวัติการอนุมัติ</button>
           <button class="nav-item" onclick='gotoPage("ot",this)'><span class="ni">&#128295;</span>คำขอ OT</button>
@@ -472,6 +473,20 @@ body.mobile-view .sel-input{min-width:0;width:100%}
             <div class="upload-progress" id="prog1"><div class="prog-bar"><div class="prog-fill" id="progFill1"></div></div><div style="font-size:11px;color:var(--text3);text-align:center;margin-top:3px" id="progLabel1"></div></div>
             <div class="upload-result" id="result1"></div>
           </div>
+
+          <div class="card">
+            <div class="card-title">นำเข้าข้อมูลสแกนหน้าย้อนหลัง (กรณีไวไฟเครื่องสแกนหลุด)</div>
+            <div class="notice">ใช้ไฟล์ Punch Record ที่ export ตรงจากเครื่องสแกนหน้า เมื่อช่วงที่ไวไฟหลุดทำให้ข้อความไม่เข้า Telegram ระบบจะอ่านเวลาสแกนทุกช่องในไฟล์ แล้วเติมเข้า Sheet Attendance โดยข้ามรายการที่มีอยู่แล้วให้อัตโนมัติ (ค่าเริ่มต้นถือวันในไฟล์เป็นปีปัจจุบัน)</div>
+            <div id="uploadZonePunch" class="upload-zone" onclick='document.getElementById("fileInputPunch").click()' ondragover="onDrag(event,true)" ondragleave="onDrag(event,false)" ondrop='onDrop(event,"Punch")'>
+              <div style="font-size:32px;margin-bottom:8px;opacity:.5">&#128197;</div>
+              <div style="font-size:14px;font-weight:600;color:var(--text2)">ลากไฟล์ Punch Record มาวางที่นี่</div>
+              <div style="font-size:12px;color:var(--text3);margin-top:3px">รองรับ .xls / .xlsx — เช่น PunchRecord_14.xls</div>
+              <button class="btn-pick" onclick='event.stopPropagation();document.getElementById("fileInputPunch").click()'>เลือกไฟล์</button>
+            </div>
+            <input type="file" id="fileInputPunch" accept=".xls,.xlsx" style="display:none" onchange='uploadFile(this,"Punch")'>
+            <div class="upload-progress" id="progPunch"><div class="prog-bar"><div class="prog-fill" id="progFillPunch"></div></div><div style="font-size:11px;color:var(--text3);text-align:center;margin-top:3px" id="progLabelPunch"></div></div>
+            <div class="upload-result" id="resultPunch"></div>
+          </div>
         </div>
 
         <!-- EMPLOYEES -->
@@ -484,6 +499,43 @@ body.mobile-view .sel-input{min-width:0;width:100%}
               </div>
             </div>
             <div id="empTable"><div class="loading-msg"><span class="spinner"></span>Loading...</div></div>
+          </div>
+        </div>
+
+        <!-- ISSUE (HR ออกเอกสารให้พนักงาน) -->
+        <div class="page" id="page-issue">
+          <div class="card">
+            <div class="card-title">ออกเอกสารให้พนักงาน<button class="btn btn-primary btn-sm" onclick="loadIssueOptions(true)">Reload</button></div>
+            <div class="notice">ใช้กรณีพนักงานกดขอเองใน LINE ไม่เป็น — เลือกพนักงาน ประเภทเอกสาร และเดือน แล้วกด "สร้าง PDF" เพื่อดู ดาวน์โหลด หรือปริ้นได้ทันที (ไม่ส่งเข้า LINE พนักงาน และระบบบันทึกประวัติไว้)</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:14px">
+              <div>
+                <label class="form-label" for="issueEmp">พนักงาน</label>
+                <input class="form-input" id="issueEmp" list="issueEmpList" placeholder="พิมพ์ค้นหาชื่อ..." oninput="onIssueEmpChange()" autocomplete="off">
+                <datalist id="issueEmpList"></datalist>
+                <div id="issueEmpInfo" style="font-size:11px;color:var(--text3);margin-top:6px;min-height:14px"></div>
+              </div>
+              <div>
+                <label class="form-label" for="issueDoc">ประเภทเอกสาร</label>
+                <select class="form-input" id="issueDoc" onchange="onIssueDocChange()">
+                  <option value="payslip">💰 สลิปเงินเดือน</option>
+                  <option value="certificate">📋 ใบรับรองเงินเดือน</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label" for="issueMonth">เดือน</label>
+                <select class="form-input" id="issueMonth"></select>
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button class="btn btn-primary" id="issueBtn" onclick="issueDoc()">&#128196; สร้าง PDF</button>
+              <button class="btn" id="issuePrintBtn" style="display:none;border:1px solid #1B3E6F;color:#1B3E6F;background:#fff;cursor:pointer" onclick="issuePrint()">&#128424; ปริ้น</button>
+              <a class="btn" id="issueDlBtn" style="display:none;border:1px solid #1B3E6F;color:#1B3E6F;background:#fff;text-decoration:none">&#11015; ดาวน์โหลด</a>
+              <button class="btn" id="issueOpenBtn" style="display:none;border:1px solid #1B3E6F;color:#1B3E6F;background:#fff;cursor:pointer" onclick="issueOpen()">&#8599; เปิดแท็บใหม่</button>
+              <span id="issueStatus" style="font-size:12px;color:var(--text3)"></span>
+            </div>
+          </div>
+          <div class="card" id="issuePreviewCard" style="display:none;padding:0;overflow:hidden">
+            <iframe id="issueFrame" title="ตัวอย่างเอกสาร" style="width:100%;height:78vh;border:0;background:#f1f5f9"></iframe>
           </div>
         </div>
 
@@ -721,6 +773,7 @@ function gotoPage(id,btn){
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('on'));
   document.getElementById('page-'+id).classList.add('on');btn.classList.add('on');
   if(id==='employees')loadEmployees();
+  if(id==='issue')loadIssueOptions();
   if(id==='requests')loadRequests();
   if(id==='audit')loadAuditLog();
   if(id==='ot')loadOtRequests();
@@ -730,6 +783,68 @@ function gotoPage(id,btn){
   if(id==='attendance')initAttSelectors();
   if(id==='fieldwork')initFwPage();
 }
+/* ── ออกเอกสารให้พนักงาน (HR ปริ้นแทน) ── */
+let issueData=null,issueBlobUrl=null,issueFilename='';
+async function loadIssueOptions(force){
+  if(issueData&&!force)return;
+  const st=document.getElementById('issueStatus');st.textContent='กำลังโหลดรายชื่อ...';
+  try{
+    const r=await fetch(API+'/portal/issue/options',{headers:hrAuthHeaders()});
+    const d=await r.json();if(!r.ok||d.error)throw new Error(d.error||('HTTP '+r.status));
+    issueData=d;
+    document.getElementById('issueEmpList').innerHTML=d.employees.map(e=>`<option value="${escIssue(e.name)}">${escIssue(e.position||'')}</option>`).join('');
+    st.textContent='';onIssueEmpChange();
+  }catch(e){st.textContent='❌ โหลดไม่สำเร็จ: '+e.message;}
+}
+function escIssue(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function issueCurrentEmp(){
+  if(!issueData)return null;
+  const v=document.getElementById('issueEmp').value.trim();
+  return issueData.employees.find(e=>e.name===v)||null;
+}
+function onIssueEmpChange(){
+  const emp=issueCurrentEmp(),info=document.getElementById('issueEmpInfo'),sel=document.getElementById('issueMonth');
+  if(!emp){
+    info.textContent=document.getElementById('issueEmp').value?'ไม่พบชื่อนี้ในรายชื่อ — เลือกจากรายการที่ขึ้นให้':'';
+    sel.innerHTML='<option value="">— เลือกพนักงานก่อน —</option>';return;
+  }
+  info.textContent=(emp.position?emp.position+' · ':'')+(emp.payType==='daily'?'รายวัน':'รายเดือน');
+  const list=(issueData.months[emp.payType]||[]).slice(0,13);
+  sel.innerHTML=list.length?list.map(m=>`<option value="${escIssue(m)}">${escIssue(m)}</option>`).join(''):'<option value="">ไม่มีข้อมูลเดือน</option>';
+}
+function onIssueDocChange(){/* เดือนใช้ร่วมกันทั้งสลิปและใบรับรอง */}
+function issueReset(){
+  if(issueBlobUrl){URL.revokeObjectURL(issueBlobUrl);issueBlobUrl=null;}
+  ['issuePrintBtn','issueDlBtn','issueOpenBtn'].forEach(id=>document.getElementById(id).style.display='none');
+  document.getElementById('issuePreviewCard').style.display='none';
+  document.getElementById('issueFrame').src='about:blank';
+}
+async function issueDoc(){
+  const emp=issueCurrentEmp(),month=document.getElementById('issueMonth').value,docType=document.getElementById('issueDoc').value;
+  const st=document.getElementById('issueStatus'),btn=document.getElementById('issueBtn');
+  if(!emp){st.textContent='⚠️ กรุณาเลือกพนักงานจากรายการ';return;}
+  if(!month){st.textContent='⚠️ กรุณาเลือกเดือน';return;}
+  issueReset();btn.disabled=true;st.innerHTML='<span class="spinner"></span> กำลังสร้าง PDF (อาจใช้เวลา 5–20 วินาที)...';
+  try{
+    const r=await fetch(API+'/portal/issue',{method:'POST',headers:hrAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({empName:emp.name,payType:emp.payType,month,docType})});
+    if(!r.ok){let m='HTTP '+r.status;try{const j=await r.json();m=j.error||m;}catch(_){}throw new Error(m);}
+    const blob=await r.blob();
+    issueFilename=decodeURIComponent(r.headers.get('X-Filename')||'document.pdf');
+    issueBlobUrl=URL.createObjectURL(blob);
+    document.getElementById('issueFrame').src=issueBlobUrl;
+    document.getElementById('issuePreviewCard').style.display='block';
+    const dl=document.getElementById('issueDlBtn');dl.href=issueBlobUrl;dl.download=issueFilename;
+    ['issuePrintBtn','issueDlBtn','issueOpenBtn'].forEach(id=>document.getElementById(id).style.display='inline-block');
+    st.textContent='✅ สร้างเรียบร้อย: '+issueFilename;
+  }catch(e){st.textContent='❌ '+e.message;}
+  finally{btn.disabled=false;}
+}
+function issuePrint(){
+  const f=document.getElementById('issueFrame');
+  try{f.contentWindow.focus();f.contentWindow.print();}catch(e){issueOpen();}
+}
+function issueOpen(){if(issueBlobUrl)window.open(issueBlobUrl,'_blank');}
+
 function showPendingPage(){document.getElementById('nav-pending').click();}
 
 async function loadStats(){
@@ -1003,11 +1118,17 @@ async function doUpload(file,suffix){
   prog.style.display='block';result.style.display='none';label.textContent='กำลังอัปโหลด '+file.name+'...';
   let pct=0;const timer=setInterval(()=>{pct=Math.min(pct+8,85);fill.style.width=pct+'%';},200);
   try{
-    const form=new FormData();form.append('file',file);form.append('notifyUserId','Ud983ff5538b43bb594f479c007cf609c');
-    const ptEl=document.getElementById('payType'+suffix);form.append('payType',ptEl?ptEl.value:'monthly');
-    const r=await fetch(API+'/upload-payroll',{method:'POST',headers:hrAuthHeaders(),body:form});const d=await r.json();
+    const form=new FormData();form.append('file',file);
+    let url=API+'/upload-payroll';
+    if(suffix==='Punch'){
+      url=API+'/admin/import-punch-record';
+    }else{
+      form.append('notifyUserId','Ud983ff5538b43bb594f479c007cf609c');
+      const ptEl=document.getElementById('payType'+suffix);form.append('payType',ptEl?ptEl.value:'monthly');
+    }
+    const r=await fetch(url,{method:'POST',headers:hrAuthHeaders(),body:form});const d=await r.json();
     clearInterval(timer);fill.style.width='100%';label.textContent='เสร็จสิ้น';
-    setTimeout(()=>{prog.style.display='none';result.className='upload-result result-ok';result.style.display='block';result.textContent=d.message||'✅ อัปโหลดสำเร็จ';loadStats();loadRecent();loadMonthsForSelector();},500);
+    setTimeout(()=>{prog.style.display='none';result.className='upload-result '+(d.error?'result-err':'result-ok');result.style.display='block';result.textContent=d.error?('❌ '+d.error):(d.message||'✅ อัปโหลดสำเร็จ');if(suffix!=='Punch'){loadStats();loadRecent();loadMonthsForSelector();}},500);
   }catch(err){clearInterval(timer);prog.style.display='none';result.className='upload-result result-err';result.style.display='block';result.textContent='❌ '+err.message;}
 }
 
