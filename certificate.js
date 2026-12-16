@@ -48,7 +48,7 @@ body{font-family:'Sarabun',sans-serif;font-size:14px;color:#1a1a1a;background:#f
 .issue-date{text-align:center;margin:28px 0 20px;font-size:14px;line-height:1.8;color:#333}
 .sign-area{display:flex;justify-content:flex-end;margin-bottom:32px}
 .sign-box{text-align:center;width:240px}
-.sig-img{width:180px;height:75px;object-fit:contain;display:block;margin:0 auto 0}
+.sig-img{width:150px;height:62px;object-fit:contain;display:block;margin:40px auto 40px;transform:rotate(-45deg);transform-origin:center center;mix-blend-mode:multiply}
 .sign-line{border-bottom:1px solid #999;margin:0 10px 6px;padding-bottom:0}
 .sign-label{font-size:13px;color:#666;margin-bottom:6px}
 .sign-name{font-size:13px;font-weight:600;margin-top:5px}
@@ -166,7 +166,7 @@ body{font-family:'Sarabun',sans-serif;font-size:14px;color:#1a1a1a;background:#f
 .issue-date{text-align:center;margin:28px 0 20px;font-size:14px;line-height:1.8;color:#333}
 .sign-area{display:flex;justify-content:flex-end;margin-bottom:32px}
 .sign-box{text-align:center;width:240px}
-.sig-img{width:180px;height:75px;object-fit:contain;display:block;margin:0 auto 0}
+.sig-img{width:150px;height:62px;object-fit:contain;display:block;margin:40px auto 40px;transform:rotate(-45deg);transform-origin:center center;mix-blend-mode:multiply}
 .sign-line{border-bottom:1px solid #999;margin:0 10px 6px;padding-bottom:0}
 .sign-label{font-size:13px;color:#666;margin-bottom:6px}
 .sign-name{font-size:13px;font-weight:600;margin-top:5px}
