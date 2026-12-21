@@ -374,6 +374,24 @@ async function handleMonthSelected(replyToken, userId, month, requestId, allMont
   if (requestLog[requestId]) requestLog[requestId].month = req.month;
   const docLabel = req.docType === 'payslip' ? 'สลิปเงินเดือน' : 'ใบรับรองเงินเดือน';
 
+  // ── โหมดส่งอัตโนมัติ (ไม่ต้องรอ HR อนุมัติ) ──────────────
+  // ตั้ง DOC_AUTO_APPROVE=false ใน Render ถ้าอยากกลับไปใช้ระบบรออนุมัติ
+  if (DOC_AUTO_APPROVE) {
+    await reply(replyToken, {
+      type: 'flex', altText: 'กำลังสร้างเอกสาร',
+      contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '20px',
+        contents: [
+          { type: 'text', text: '⏳ กำลังสร้างเอกสาร', weight: 'bold', size: 'lg', color: '#06C755' },
+          { type: 'text', text: docLabel, size: 'sm', color: '#555555', margin: 'sm' },
+          { type: 'text', text: `เดือน: ${month}`, size: 'sm', color: '#888888', margin: 'xs', wrap: true },
+          { type: 'text', text: 'ระบบจะส่งไฟล์ให้ในแชทนี้ภายในไม่กี่วินาทีครับ', size: 'sm', color: '#888888', wrap: true, margin: 'md' },
+        ]
+      }}
+    });
+    autoIssueDoc(requestId).catch(e => console.error('autoIssueDoc:', e.message));
+    return;
+  }
+
   await reply(replyToken, {
     type: 'flex', altText: 'ส่งคำขอแล้ว',
     contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', paddingAll: '20px',
@@ -387,6 +405,66 @@ async function handleMonthSelected(replyToken, userId, month, requestId, allMont
   });
 
   await notifyHR(requestId, req.empName, docLabel, month, userId);
+}
+
+// ════════════════════════════════════════════════════════
+// ส่งเอกสารให้พนักงานทันที (ไม่ผ่านการอนุมัติของ HR)
+// ════════════════════════════════════════════════════════
+const DOC_AUTO_APPROVE = String(process.env.DOC_AUTO_APPROVE || 'true').toLowerCase() !== 'false';
+
+async function autoIssueDoc(rid) {
+  const req = pending[rid];
+  if (!req) return;
+  if (req.processing) return;          // กันกดซ้ำ
+  req.processing = true;
+
+  const docLabel = req.docType === 'payslip' ? 'สลิปเงินเดือน' : 'ใบรับรองเงินเดือน';
+  try {
+    const safeName = req.empName.replace(/[^ก-๙a-zA-Z0-9 ]/g, '').trim();
+    const months   = req.months || [req.month];
+    const filename = docLabel + '_' + safeName + '_' + months.join('-') + '.pdf';
+
+    const pdfBuffers = [];
+    for (const m of months) {
+      const empData = await payroll.getEmployeePayroll(req.empName, m, req.payType || 'monthly');
+      if (!empData) { console.error(`[autoIssue] ไม่พบข้อมูล ${req.empName} ${m}`); continue; }
+      pdfBuffers.push(req.docType === 'payslip'
+        ? await payslip.createFromPayroll(empData)
+        : await cert.createFromPayroll(empData));
+    }
+
+    if (!pdfBuffers.length) {
+      await push(req.empLineId, `❌ ไม่พบข้อมูล${docLabel}ของเดือนที่เลือก กรุณาติดต่อ HR ครับ`).catch(() => {});
+      req.processing = false;
+      return;
+    }
+
+    const htmlArr   = pdfBuffers.map(b => b._html || '');
+    const pdfBuffer = pdfBuffers.length === 1 ? pdfBuffers[0] : await mergePdfs(pdfBuffers);
+
+    const sendResult = await sendDocToLine(req.empLineId, htmlArr, pdfBuffer, filename);
+
+    // ส่งเข้า LINE ไม่สำเร็จ (เช่น quota หมด) → เก็บไว้ให้ HR โหลดส่งเองจากหน้า Portal
+    if (sendResult?.fallback) {
+      const tok = require('crypto').randomBytes(8).toString('hex');
+      payslip.pdfStore[tok] = { buffer: pdfBuffer, filename };
+      portalPdfs[tok] = {
+        token: tok, url: `${process.env.RENDER_URL || 'https://tpe-hr-bot.onrender.com'}/pdf/${tok}`, filename,
+        empName: req.empName, empLineId: req.empLineId, label: docLabel, month: req.month, time: Date.now(),
+      };
+      await push(req.empLineId, `⚠️ ระบบส่งไฟล์อัตโนมัติไม่สำเร็จ HR จะส่ง${docLabel}ให้ภายหลังครับ`).catch(() => {});
+    }
+
+    delete pending[rid];
+    deletePendingFromSheet(rid).catch(() => {});
+    if (requestLog[rid]) requestLog[rid].status = 'sent';
+    await sheet.log({ name: req.empName, month: req.month, docType: req.docType });
+    await appendAuditLog('auto-send', req, 'ระบบ (ไม่ต้องอนุมัติ)');
+  } catch (err) {
+    console.error('autoIssueDoc error:', err.message);
+    req.processing = false;
+    await push(req.empLineId, `❌ สร้าง${docLabel}ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง หรือติดต่อ HR ครับ`).catch(() => {});
+  }
 }
 
 // ════════════════════════════════════════════════════════
