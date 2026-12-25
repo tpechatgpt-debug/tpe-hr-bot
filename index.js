@@ -3300,7 +3300,8 @@ app.post('/notify-assignment', async (req, res) => {
              .map(e => (e['Line ID'] || e['LineID'] || '').toString().trim())
              .filter(Boolean)
     );
-    const directTargets = directLineIds.filter(lid => lid && !alwaysNotifyLids.has(lid));
+    const teamLids = new Set(teamTargets.map(e => (e['Line ID'] || e['LineID'] || '').toString().trim()).filter(Boolean));
+    const directTargets = [...new Set(directLineIds)].filter(lid => lid && !alwaysNotifyLids.has(lid) && !teamLids.has(lid));
     for (const lid of directTargets) {
       await push(lid, msg).catch(e => console.error('push direct error:', lid, e.message));
     }
@@ -4490,7 +4491,7 @@ button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;backg
 button:disabled{background:#9ca3af}.r{margin-top:8px;padding:10px 12px;border-radius:8px;font-size:13px;background:#fff;border:1px solid #e5e7eb}
 .ok{background:#ecfdf5;border-color:#bbf7d0;color:#15803d}.er{background:#fef2f2;border-color:#fecaca;color:#dc2626}</style></head><body><div class="w">
 <h1>📬 ส่ง LINE ย้อนหลัง</h1><p>ส่งเฉพาะ LINE (หัวหน้าชุด + คนที่ระบุชื่อ) ไม่ส่งซ้ำใน Lark กลุ่ม</p>
-<textarea id="ids" placeholder="วาง Record ID ทีละบรรทัด เช่น reczz28phuBOFNWt"></textarea>
+<textarea id="ids" placeholder="วาง Record ID ทีละบรรทัด\nส่งเฉพาะบางชุด: ใส่คำจากชื่อชุดต่อท้าย เช่น\nreczz28phuBOFNWt หนุดดีน"></textarea>
 <button id="b" onclick="go()">📤 ส่ง LINE ทั้งหมด</button><div id="o"></div></div>
 <script>
 async function go(){
@@ -4499,7 +4500,7 @@ async function go(){
   const b=document.getElementById('b'),o=document.getElementById('o');b.disabled=true;o.innerHTML='';
   for(const id of ids){
     const d=document.createElement('div');d.className='r';d.textContent=id+' — กำลังส่ง...';o.appendChild(d);
-    try{const r=await fetch('/notify-line-only',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recordId:id})});
+    try{const r=await fetch('/notify-line-only',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recordId:id.split(/\\s+/)[0],onlyTeam:id.split(/\\s+/).slice(1).join(' ')})});
       const j=await r.json();if(!j.ok)throw new Error(j.error||'error');d.className='r ok';d.textContent='✅ '+id+' — ส่งคำสั่งแล้ว';}
     catch(e){d.className='r er';d.textContent='❌ '+id+' — '+e.message;}
     await new Promise(r=>setTimeout(r,1000));
@@ -4578,9 +4579,13 @@ app.post('/notify-line-only', async (req, res) => {
     const now = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 
     const ALWAYS_NOTIFY = ['ผู้บริหาร','เจ้าหน้าที่ฝ่ายขาย','ผู้จัดการฝ่ายผลิต','เจ้าหน้าที่ทรัพยากรมนุษย์'];
-    const rolesForThisTeam = [...ALWAYS_NOTIFY, ...rawTeams.flatMap(t => TEAM_ROLES[t] || [])];
+    // onlyTeam (ไม่บังคับ): ส่งเฉพาะหัวหน้าของชุดที่ชื่อมีคำนี้ เช่น "หนุดดีน" — กันส่งซ้ำชุดที่เคยได้แล้ว
+    const onlyTeam = String(req.body.onlyTeam || '').trim();
+    const teamsForSend = onlyTeam ? rawTeams.filter(t => t.includes(onlyTeam)) : rawTeams;
+    const rolesForThisTeam = [...ALWAYS_NOTIFY, ...teamsForSend.flatMap(t => TEAM_ROLES[t] || [])];
     const normPos = s => (s || '').toString().trim().replace(/\s+/g, ' ');
     const rolesNorm = rolesForThisTeam.map(normPos);
+    if (onlyTeam) directLineIds = [];
     const targets = empsAll.filter(e => {
       const lid = (e['Line ID'] || e['LineID'] || '').toString().trim();
       return lid && rolesNorm.includes(normPos(e['ตำแหน่ง']));
@@ -4642,7 +4647,8 @@ app.post('/notify-line-only', async (req, res) => {
       targets.filter(e => ALWAYS_NOTIFY.includes(normPos(e['ตำแหน่ง'])))
              .map(e => (e['Line ID'] || e['LineID'] || '').toString().trim()).filter(Boolean)
     );
-    const directTargets = directLineIds.filter(lid => lid && !alwaysNotifyLids.has(lid));
+    const teamLids = new Set(teamTargets.map(e => (e['Line ID'] || e['LineID'] || '').toString().trim()).filter(Boolean));
+    const directTargets = [...new Set(directLineIds)].filter(lid => lid && !alwaysNotifyLids.has(lid) && !teamLids.has(lid));
     for (const lid of directTargets) {
       await push(lid, msg).catch(e => console.error('push direct error:', lid, e.message));
     }
