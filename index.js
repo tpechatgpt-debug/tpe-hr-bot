@@ -4480,6 +4480,35 @@ app.get('/admin/test-leave-webhook', async (req, res) => {
 });
 
 // ── ส่ง LINE อย่างเดียว (ไม่ส่ง Lark group) ────────────────────────────────
+// หน้าเครื่องมือส่ง LINE ย้อนหลัง (อยู่บนเซิร์ฟเวอร์เดียวกัน เรียก API ได้ไม่ติด CORS/CSP)
+app.get('/notify-tool', (req, res) => {
+  res.send(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ส่ง LINE ย้อนหลัง</title>
+<style>body{margin:0;font-family:system-ui,-apple-system,"Noto Sans Thai",sans-serif;background:#f3f4f6;color:#111827}
+.w{max-width:480px;margin:0 auto;padding:24px 16px}h1{font-size:20px;color:#1A3358;margin:0 0 6px}p{color:#6b7280;font-size:13px;margin:0 0 16px}
+textarea{width:100%;box-sizing:border-box;min-height:120px;border:1px solid #d1d5db;border-radius:10px;padding:12px;font-family:monospace;font-size:13px}
+button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:#1A3358;color:#fff;font-size:15px;font-weight:700}
+button:disabled{background:#9ca3af}.r{margin-top:8px;padding:10px 12px;border-radius:8px;font-size:13px;background:#fff;border:1px solid #e5e7eb}
+.ok{background:#ecfdf5;border-color:#bbf7d0;color:#15803d}.er{background:#fef2f2;border-color:#fecaca;color:#dc2626}</style></head><body><div class="w">
+<h1>📬 ส่ง LINE ย้อนหลัง</h1><p>ส่งเฉพาะ LINE (หัวหน้าชุด + คนที่ระบุชื่อ) ไม่ส่งซ้ำใน Lark กลุ่ม</p>
+<textarea id="ids" placeholder="วาง Record ID ทีละบรรทัด เช่น reczz28phuBOFNWt"></textarea>
+<button id="b" onclick="go()">📤 ส่ง LINE ทั้งหมด</button><div id="o"></div></div>
+<script>
+async function go(){
+  const ids=document.getElementById('ids').value.split('\\n').map(s=>s.trim()).filter(Boolean);
+  if(!ids.length){alert('ใส่ Record ID อย่างน้อย 1 รายการ');return;}
+  const b=document.getElementById('b'),o=document.getElementById('o');b.disabled=true;o.innerHTML='';
+  for(const id of ids){
+    const d=document.createElement('div');d.className='r';d.textContent=id+' — กำลังส่ง...';o.appendChild(d);
+    try{const r=await fetch('/notify-line-only',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recordId:id})});
+      const j=await r.json();if(!j.ok)throw new Error(j.error||'error');d.className='r ok';d.textContent='✅ '+id+' — ส่งคำสั่งแล้ว';}
+    catch(e){d.className='r er';d.textContent='❌ '+id+' — '+e.message;}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  b.disabled=false;
+}
+</script></body></html>`);
+});
+
 app.post('/notify-line-only', async (req, res) => {
   res.json({ ok: true });
   try {
