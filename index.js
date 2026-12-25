@@ -74,6 +74,95 @@ ${btn(y2027, 'ลาปี 2027', 'ใบลาที่เริ่มลาต
 });
 
 // ════════════════════════════════════════════════════════
+// งานของฉัน: ดึงงานที่ยังไม่จบ/กำลังจะมาถึงของพนักงานคนนั้น (กฎเดียวกับ Dashboard teamBreakdown)
+// ════════════════════════════════════════════════════════
+async function getMyUpcomingJobs(larkToken, myName, myTeams) {
+  const baseUrl = `https://open.larksuite.com/open-apis/bitable/v1/apps/${process.env.LARK_JOB_BASE_ID}/tables/${process.env.LARK_ASSIGN_TABLE_ID}/records`;
+  let items = [], pt = '';
+  for (let i = 0; i < 10; i++) {
+    const r = await axios.get(baseUrl + '?page_size=100' + (pt ? '&page_token=' + pt : ''), { headers: { Authorization: 'Bearer ' + larkToken } });
+    const d = r.data?.data;
+    items = items.concat(d?.items || []);
+    if (!d?.has_more) break;
+    pt = d.page_token || '';
+  }
+  const emps = await lark.getAllEmployees(larkToken).catch(() => []);
+  const teamMembers = {};
+  emps.forEach(e => {
+    const nm = (e['ชื่อ - นามสกุล'] || '').toString().split('(')[0].trim();
+    if (!nm) return;
+    (e['ชุด'] || '').toString().split(',').map(x => x.trim()).filter(Boolean).forEach(t => {
+      (teamMembers[t] = teamMembers[t] || []).push(nm);
+    });
+  });
+  const sameName = (a, b) => a && b && (a.includes(b) || b.includes(a));
+  const dayKey = ts => Math.floor((ts + 7 * 3600000) / 86400000);
+  const today = dayKey(Date.now());
+  const out = [];
+  for (const a of items) {
+    const f = a.fields || {};
+    const teams = Array.isArray(f['ชุด']) ? f['ชุด'].map(t => typeof t === 'object' ? (t.text || t.value || '') : t.toString()).filter(Boolean) : (f['ชุด'] ? [f['ชุด'].toString()] : []);
+    const named = Array.isArray(f['สมาชิก']) ? f['สมาชิก'].map(m => typeof m === 'object' ? (m.text || m.value || '') : m.toString()).filter(Boolean) : (f['สมาชิก'] ? [f['สมาชิก'].toString()] : []);
+    let involved = false;
+    for (const t of teams) {
+      if (!myTeams.includes(t)) continue;
+      if (named.length === 0) { involved = true; break; }
+      const members = teamMembers[t] || [];
+      const matched = named.filter(m => members.some(tm => sameName(tm, m)));
+      if (matched.length === 0) { involved = true; break; }            // ชุดนี้ไม่มีใครถูกระบุชื่อ = ไปทั้งชุด
+      if (matched.some(m => sameName(myName, m))) { involved = true; break; } // ระบุชื่อ และมีเราอยู่
+    }
+    if (!involved) continue;
+    const start = f['วันที่เริ่ม'], end = f['วันสิ้นสุด'] || f['วันที่เริ่ม'];
+    if (!start) continue;
+    if (dayKey(end) < today) continue; // จบไปแล้ว
+    out.push({
+      start, end,
+      jobNo: asText(f['JOB']) || '—',
+      company: asText(f['บริษัท']) || '—',
+      province: asText(f['จังหวัด']) || '—',
+      detail: asText(f['รายละเอียดงาน']) || '—',
+      car: asText(f['รถที่ใช้ออกหน้างาน']) || '—',
+      team: teams.filter(t => myTeams.includes(t)).join(', '),
+    });
+  }
+  out.sort((x, y) => x.start - y.start);
+  return out;
+}
+
+function buildMyJobsFlex(myName, list) {
+  const fmt = ts => { const d = new Date(ts + 7 * 3600000); return d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + '/' + (d.getUTCFullYear() + 543); };
+  const RENDER_URL = process.env.RENDER_URL || 'https://tpe-hr-bot.onrender.com';
+  const shown = list.slice(0, 8);
+  const rows = shown.length
+    ? shown.map(j => ({
+        type: 'box', layout: 'vertical', spacing: 'xs', margin: 'md', paddingAll: '10px', backgroundColor: '#F5F6F8', cornerRadius: '8px',
+        contents: [
+          { type: 'text', text: (j.jobNo + ' · ' + j.company).slice(0, 60), weight: 'bold', size: 'sm', color: '#1E3A5F', wrap: true },
+          { type: 'text', text: '📅 ' + fmt(j.start) + (j.end && j.end !== j.start ? ' – ' + fmt(j.end) : ''), size: 'xs', color: '#111827' },
+          { type: 'text', text: '📍 ' + j.province + (j.car && j.car !== '—' ? ' · 🚚 ' + j.car : ''), size: 'xs', color: '#6B7280', wrap: true },
+          { type: 'text', text: String(j.detail).slice(0, 80), size: 'xs', color: '#6B7280', wrap: true },
+        ]
+      }))
+    : [{ type: 'text', text: 'ยังไม่มีงานที่ถึงคิวคุณในตอนนี้ครับ', size: 'sm', color: '#6B7280', margin: 'md', wrap: true }];
+  if (list.length > shown.length) rows.push({ type: 'text', text: 'และอีก ' + (list.length - shown.length) + ' งาน — ดูทั้งหมดที่ปฏิทิน', size: 'xs', color: '#C9A227', margin: 'md' });
+  return {
+    type: 'flex', altText: '📋 งานของ ' + (myName || 'ฉัน'),
+    contents: {
+      type: 'bubble',
+      header: { type: 'box', layout: 'vertical', backgroundColor: '#1E3A5F', paddingAll: '14px', contents: [
+        { type: 'text', text: '📋 งานของฉัน', color: '#ffffff', weight: 'bold', size: 'md' },
+        { type: 'text', text: myName || '', color: '#C9A227', size: 'xs', margin: 'xs' },
+      ] },
+      body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: rows },
+      footer: { type: 'box', layout: 'vertical', paddingAll: '10px', contents: [
+        { type: 'button', style: 'primary', color: '#1A3358', height: 'sm', action: { type: 'uri', label: '📅 ดูปฏิทิน', uri: RENDER_URL + '/calendar' } }
+      ] }
+    }
+  };
+}
+
+// ════════════════════════════════════════════════════════
 // LINE Webhook
 // ════════════════════════════════════════════════════════
 app.post('/webhook', async (req, res) => {
@@ -163,6 +252,20 @@ if (!employee) {
 }
 
     if (employee) {
+      // ตรวจว่าพิมพ์ "เช็ควันลา" ตรงๆ เท่านั้น
+      // ── งานของฉัน: ตอบด้วย reply (ฟรี ไม่กินโควต้า push) ──
+      if (['งานของฉัน','งานฉัน','ตารางงาน','งานของฉันมีอะไรบ้าง'].includes(msg)) {
+        try {
+          const myName = (employee['ชื่อ - นามสกุล'] || employee['ชื่อ-นามสกุล'] || '').toString().split('(')[0].trim();
+          const myTeams = (employee['ชุด'] || '').toString().split(',').map(x => x.trim()).filter(Boolean);
+          const jobsList = await getMyUpcomingJobs(larkToken, myName, myTeams);
+          await reply(replyToken, buildMyJobsFlex(myName, jobsList));
+        } catch (e) {
+          console.error('[my-jobs] error:', e.message);
+          await reply(replyToken, '⚠️ ดึงตารางงานไม่สำเร็จ ลองใหม่อีกครั้ง หรือแจ้งหัวหน้าครับ');
+        }
+        return;
+      }
       // ตรวจว่าพิมพ์ "เช็ควันลา" ตรงๆ เท่านั้น
       if (msg === 'งานวันนี้') {
         const team = (employee['ชุด'] || '').toString().trim();
