@@ -253,6 +253,11 @@ if (!employee) {
 
     if (employee) {
       // ตรวจว่าพิมพ์ "เช็ควันลา" ตรงๆ เท่านั้น
+      if (msg === 'ลงทะเบียน') {
+        const nm = (employee['ชื่อ - นามสกุล'] || employee['ชื่อ-นามสกุล'] || '').toString();
+        await reply(replyToken, '✅ คุณลงทะเบียนเรียบร้อยแล้ว' + (nm ? '\nชื่อ: ' + nm : '') + ((employee['ชุด'] || '').toString().trim() ? '\nชุด: ' + employee['ชุด'] : '') + '\nหากข้อมูลไม่ถูกต้อง กรุณาแจ้ง HR ครับ');
+        return;
+      }
       // ── งานของฉัน: ตอบด้วย reply (ฟรี ไม่กินโควต้า push) ──
       if (['งานของฉัน','งานฉัน','ตารางงาน','งานของฉันมีอะไรบ้าง'].includes(msg)) {
         try {
@@ -343,6 +348,7 @@ if (!employee) {
                 { type: 'text', text: 'กรุณาเลือกหัวข้อที่ต้องการครับ', size: 'sm', color: '#888888', margin: 'sm', wrap: true },
                 { type: 'separator', margin: 'md' },
                 { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'md', contents: [
+                  { type: 'button', style: 'secondary', action: { type: 'message', label: '📝 ลงทะเบียน', text: 'ลงทะเบียน' }},
                   { type: 'button', style: 'primary', color: '#1E3A5F', action: { type: 'message', label: '💰 ขอสลิปเงินเดือน', text: 'ขอสลิปเงินเดือน' }},
                   { type: 'button', style: 'secondary', action: { type: 'message', label: '📋 ขอใบรับรองเงินเดือน', text: 'ขอใบรับรองเงินเดือน' }},
                   { type: 'button', style: 'secondary', action: { type: 'message', label: '📅 เช็ควันลา', text: 'เช็ควันลา' }},
@@ -357,6 +363,10 @@ if (!employee) {
 
     } else {
       // ลงทะเบียน — ตรวจสอบ ลงเทียน ซ้ำ
+      if (['ลงทะเบียน','เปิดใช้งาน','ลงทะเบียนเปิดใช้งานระบบ'].includes(msg)) {
+        await reply(replyToken, '📝 ลงทะเบียนเปิดใช้งานระบบ\nกรุณาพิมพ์ "ชื่อ-นามสกุลจริง" ของคุณส่งมาได้เลยครับ');
+        return;
+      }
       if (msg.length < 2) { await reply(replyToken, '⚠️ กรุณาพิมพ์ชื่อจริง เพื่อลงทะเบียนครับ'); return; }
       await reply(replyToken, await lark.register(larkToken, msg, userId));
     }
