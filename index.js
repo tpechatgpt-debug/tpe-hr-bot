@@ -2298,6 +2298,20 @@ async function mergePdfs(buffers) {
 // ════════════════════════════════════════════════════════
 // Start server
 // ════════════════════════════════════════════════════════
+// ── หัวหน้าชุดตามชื่อชุด: จับคู่แบบไม่สนวงเล็บ/ช่องว่าง (เช่น "ฝ่ายผลิต A (สุดใจ)" = "ฝ่ายผลิต A") ──
+const TEAM_ROLES_BASE = {
+  'ฝ่ายวิศวกรรม': ['ผู้จัดการฝ่ายวิศวกรรม','หัวหน้าฝ่ายวิศวกรรม','หัวหน้าวิศวกร'],
+  'ฝ่ายติดตั้ง':  ['ผู้จัดการฝ่ายติดตั้ง'],
+  'ฝ่ายบอยเลอร์': ['หัวหน้าบอยเลอร์'],
+  'ฝ่ายผลิตA':    ['หัวหน้าผลิต A'],
+  'ฝ่ายผลิตB':    ['หัวหน้าผลิต B'],
+};
+function teamRolesOf(teamName) {
+  const norm = String(teamName || '').replace(/\(.*?\)/g, '').replace(/\s+/g, '');
+  return TEAM_ROLES_BASE[norm] || [];
+}
+const TEAM_ROLES = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? teamRolesOf(k) : undefined) });
+
 const PORT = parseInt(process.env.PORT) || 3000;
 function startServer(port) {
   const srv = app.listen(port, '0.0.0.0', () => {
@@ -3156,12 +3170,6 @@ app.post('/notify-assignment', async (req, res) => {
       'เจ้าหน้าที่ทรัพยากรมนุษย์',
     ];
 
-    const TEAM_ROLES = {
-      'ฝ่ายติดตั้ง':  ['ผู้จัดการฝ่ายติดตั้ง'],
-      'ฝ่ายบอยเลอร์': ['หัวหน้าบอยเลอร์'],
-      'ฝ่ายผลิต A':   ['หัวหน้าผลิต A'],
-      'ฝ่ายผลิต B':   ['หัวหน้าผลิต B'],
-    };
 
     const rolesForThisTeam = [
       ...ALWAYS_NOTIFY,
@@ -3570,7 +3578,6 @@ app.post('/fieldwork/checkin', async (req, res) => {
     const larkToken = await lark.getToken();
     const emps = await lark.getAllEmployees(larkToken);
     const ALWAYS_NOTIFY = ['ผู้บริหาร','เจ้าหน้าที่ฝ่ายขาย','ผู้จัดการฝ่ายผลิต','เจ้าหน้าที่ทรัพยากรมนุษย์'];
-    const TEAM_ROLES = {'ฝ่ายติดตั้ง':['ผู้จัดการฝ่ายติดตั้ง'],'ฝ่ายบอยเลอร์':['หัวหน้าบอยเลอร์'],'ฝ่ายผลิต A':['หัวหน้าผลิต A'],'ฝ่ายผลิต B':['หัวหน้าผลิต B']};
     const notifyRoles = [...ALWAYS_NOTIFY, ...(TEAM_ROLES[team]||[])];
     const targets = emps.filter(e => { const pos=(e['ตำแหน่ง']||'').toString().trim(); const lid=(e['Line ID']||e['LineID']||'').toString().trim(); return lid&&notifyRoles.includes(pos); });
     const msg = { type:'flex', altText:`✅ ${empName} เช็คอินหน้างาน`, contents:{ type:'bubble',
@@ -3613,7 +3620,6 @@ app.post('/fieldwork/checkout', async (req, res) => {
     const larkToken = await lark.getToken();
     const emps = await lark.getAllEmployees(larkToken);
     const ALWAYS_NOTIFY = ['ผู้บริหาร','เจ้าหน้าที่ฝ่ายขาย','ผู้จัดการฝ่ายผลิต','เจ้าหน้าที่ทรัพยากรมนุษย์'];
-    const TEAM_ROLES = {'ฝ่ายติดตั้ง':['ผู้จัดการฝ่ายติดตั้ง'],'ฝ่ายบอยเลอร์':['หัวหน้าบอยเลอร์'],'ฝ่ายผลิต A':['หัวหน้าผลิต A'],'ฝ่ายผลิต B':['หัวหน้าผลิต B']};
     const notifyRoles = [...ALWAYS_NOTIFY, ...(TEAM_ROLES[team]||[])];
     const targets = emps.filter(e => { const pos=(e['ตำแหน่ง']||'').toString().trim(); const lid=(e['Line ID']||e['LineID']||'').toString().trim(); return lid&&notifyRoles.includes(pos); });
     const msg = { type:'flex', altText:`🏁 ${empName} เช็คเอ้าท์หน้างาน`, contents:{ type:'bubble',
@@ -4534,12 +4540,6 @@ app.post('/notify-line-only', async (req, res) => {
     const now = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 
     const ALWAYS_NOTIFY = ['ผู้บริหาร','เจ้าหน้าที่ฝ่ายขาย','ผู้จัดการฝ่ายผลิต','เจ้าหน้าที่ทรัพยากรมนุษย์'];
-    const TEAM_ROLES = {
-      'ฝ่ายติดตั้ง':  ['ผู้จัดการฝ่ายติดตั้ง'],
-      'ฝ่ายบอยเลอร์': ['หัวหน้าบอยเลอร์'],
-      'ฝ่ายผลิต A':   ['หัวหน้าผลิต A'],
-      'ฝ่ายผลิต B':   ['หัวหน้าผลิต B'],
-    };
     const rolesForThisTeam = [...ALWAYS_NOTIFY, ...rawTeams.flatMap(t => TEAM_ROLES[t] || [])];
     const normPos = s => (s || '').toString().trim().replace(/\s+/g, ' ');
     const rolesNorm = rolesForThisTeam.map(normPos);
