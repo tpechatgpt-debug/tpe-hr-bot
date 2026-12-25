@@ -2300,7 +2300,8 @@ async function mergePdfs(buffers) {
 // ════════════════════════════════════════════════════════
 // ── หัวหน้าชุดตามชื่อชุด: จับคู่แบบไม่สนวงเล็บ/ช่องว่าง (เช่น "ฝ่ายผลิต A (สุดใจ)" = "ฝ่ายผลิต A") ──
 const TEAM_ROLES_BASE = {
-  'ฝ่ายวิศวกรรม': ['ผู้จัดการฝ่ายวิศวกรรม','หัวหน้าฝ่ายวิศวกรรม','หัวหน้าวิศวกร'],
+  // ฝ่ายวิศวกรรม: ไม่ไปยกแผนก ระบุชื่อสมาชิกเสมอ → ได้ LINE ตรงผ่านรายชื่อ ไม่ต้องมีหัวหน้า
+  'ฝ่ายวิศวกรรม': [],
   'ฝ่ายติดตั้ง':  ['ผู้จัดการฝ่ายติดตั้ง'],
   'ฝ่ายบอยเลอร์': ['หัวหน้าบอยเลอร์'],
   'ฝ่ายผลิตA':    ['หัวหน้าผลิต A'],
@@ -3138,7 +3139,11 @@ app.post('/notify-assignment', async (req, res) => {
       const matched = namedRaw.filter(m =>
         allTeamMembers.some(tm => tm.includes(m) || m.includes(tm))
       );
-      membersLabel = matched.length > 0 ? matched.join(', ') : 'ยกชุด';
+      if (matched.length > 0) {
+        // ชุดที่ไม่มีใครถูกระบุชื่อ = ไปทั้งชุด (เช่น วิศวกรรมระบุชื่อ + ฝ่ายผลิตไปหมด)
+        const uncovered = rawTeams.filter(t => !(teamMemberMap2[t] || []).some(tm => matched.some(m => tm.includes(m) || m.includes(tm))));
+        membersLabel = matched.join(', ') + uncovered.map(t => ', ' + t.replace(/\s*\(.*?\)/g, '') + ' (ยกชุด)').join('');
+      } else membersLabel = 'ยกชุด';
       matched.forEach(m => {
         const lid = nameToLineId[m] ||
           Object.entries(nameToLineId).find(([n]) => n.includes(m) || m.includes(n))?.[1];
@@ -4520,7 +4525,11 @@ app.post('/notify-line-only', async (req, res) => {
       const matched = namedRaw.filter(m =>
         allTeamMembers.some(tm => tm.includes(m) || m.includes(tm))
       );
-      membersLabel = matched.length > 0 ? matched.join(', ') : 'ยกชุด';
+      if (matched.length > 0) {
+        // ชุดที่ไม่มีใครถูกระบุชื่อ = ไปทั้งชุด (เช่น วิศวกรรมระบุชื่อ + ฝ่ายผลิตไปหมด)
+        const uncovered = rawTeams.filter(t => !(teamMemberMap2[t] || []).some(tm => matched.some(m => tm.includes(m) || m.includes(tm))));
+        membersLabel = matched.join(', ') + uncovered.map(t => ', ' + t.replace(/\s*\(.*?\)/g, '') + ' (ยกชุด)').join('');
+      } else membersLabel = 'ยกชุด';
       matched.forEach(m => {
         const lid = nameToLineId[m] ||
           Object.entries(nameToLineId).find(([n]) => n.includes(m) || m.includes(n))?.[1];
